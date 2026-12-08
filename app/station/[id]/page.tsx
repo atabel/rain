@@ -1,12 +1,4 @@
-import {
-    getLastHours,
-    getPerDay,
-    getPerMonth,
-    getStations,
-    isNotFoundError,
-    type Reading,
-    type Station,
-} from '@/lib/api';
+import {getLastHours, getPerDay, getPerMonth, getStations, type Reading, type Station} from '@/lib/api';
 import {ServiceErrorCard, ServiceErrorPage} from '@/components/service-error';
 import {vars} from '@/app/global.css';
 import Card from '@/components/card';
@@ -17,7 +9,7 @@ import SROnly from '@/components/sr-only';
 import Title from '@/components/title';
 import {formatNumber} from '@/utils/number-formatter';
 import Link from 'next/link';
-import {notFound} from 'next/navigation';
+import {notFound, unstable_rethrow} from 'next/navigation';
 import {Suspense} from 'react';
 import {CardErrorBoundary, RainErrorBoundary} from './error-boundaries';
 
@@ -45,45 +37,45 @@ const getTodayRains = async (stationId: string) => {
 };
 
 const TodaySummary = async ({stationId}: {stationId: string}) => {
+    let rain: number | undefined;
     try {
-        const todayRains = await getTodayRains(stationId);
-        return <RainSummary rain={aggregateReadings(todayRains)} />;
+        rain = aggregateReadings(await getTodayRains(stationId));
     } catch (err) {
-        if (isNotFoundError(err)) {
-            throw err;
-        }
-        return <RainSummary />;
+        unstable_rethrow(err);
     }
+    return <RainSummary rain={rain} />;
 };
 
 const LastHours = async ({stationId}: {stationId: string}) => {
+    let lastHours: Array<Reading>;
     try {
-        const lastHours = await getLastHours(stationId);
-        const totalRain = aggregateReadings(lastHours);
-        return (
-            <Card
-                title="Últimas 24h"
-                right={
-                    <div>
-                        {formatNumber(totalRain)}
-                        <SROnly>mm</SROnly>
-                    </div>
-                }
-            >
-                <HorizontalRainList readings={reverse(lastHours)} />
-            </Card>
-        );
+        lastHours = await getLastHours(stationId);
     } catch (err) {
-        if (isNotFoundError(err)) {
-            throw err;
-        }
+        unstable_rethrow(err);
         return <ServiceErrorCard title="Últimas 24h" error={err} />;
     }
+
+    const totalRain = aggregateReadings(lastHours);
+    return (
+        <Card
+            title="Últimas 24h"
+            right={
+                <div>
+                    {formatNumber(totalRain)}
+                    <SROnly>mm</SROnly>
+                </div>
+            }
+        >
+            <HorizontalRainList readings={reverse(lastHours)} />
+        </Card>
+    );
 };
 
 const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
 
 const LastDays = async ({stationId}: {stationId: string}) => {
+    let readings: Array<Reading>;
+    let todayReading: Reading;
     try {
         const today = new Date();
         const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
@@ -92,63 +84,60 @@ const LastDays = async ({stationId}: {stationId: string}) => {
         const todayRains = await getTodayRains(stationId);
         const aggregatedTodayRain = aggregateReadings(todayRains);
 
-        const todayReading: Reading = {rain: aggregatedTodayRain, time: today.getTime(), stationId};
-
-        const readings = [todayReading, ...reverse(lastDays)];
-        const totalRain = aggregateReadings(readings);
-
-        return (
-            <Card
-                title="Últimos días"
-                right={
-                    <div>
-                        {formatNumber(totalRain)}
-                        <SROnly>mm</SROnly>
-                    </div>
-                }
-            >
-                <VerticalRainList
-                    readings={readings}
-                    formatter={(date) => {
-                        if (date === todayReading.time) {
-                            return 'Hoy';
-                        }
-                        return weekdayFormatter.format(date);
-                    }}
-                />
-            </Card>
-        );
+        todayReading = {rain: aggregatedTodayRain, time: today.getTime(), stationId};
+        readings = [todayReading, ...reverse(lastDays)];
     } catch (err) {
-        if (isNotFoundError(err)) {
-            throw err;
-        }
+        unstable_rethrow(err);
         return <ServiceErrorCard title="Últimos días" error={err} />;
     }
+
+    const totalRain = aggregateReadings(readings);
+    return (
+        <Card
+            title="Últimos días"
+            right={
+                <div>
+                    {formatNumber(totalRain)}
+                    <SROnly>mm</SROnly>
+                </div>
+            }
+        >
+            <VerticalRainList
+                readings={readings}
+                formatter={(date) => {
+                    if (date === todayReading.time) {
+                        return 'Hoy';
+                    }
+                    return weekdayFormatter.format(date);
+                }}
+            />
+        </Card>
+    );
 };
 
 const LastMonths = async ({stationId}: {stationId: string}) => {
+    let lastMonths: Array<Reading>;
     try {
-        const lastMonths = await getPerMonth(stationId);
-        const totalRain = aggregateReadings(lastMonths);
-        return (
-            <Card
-                title="Por meses"
-                right={
-                    <div>
-                        {formatNumber(totalRain)}
-                        <SROnly>mm en los ultimos 12 meses</SROnly>
-                    </div>
-                }
-            >
-                <VerticalRainList readings={reverse(lastMonths)} formatter={monthFormatter.format} />
-            </Card>
-        );
+        lastMonths = await getPerMonth(stationId);
     } catch (err) {
-        if (isNotFoundError(err)) {
-            throw err;
-        }
+        unstable_rethrow(err);
         return <ServiceErrorCard title="Por meses" error={err} />;
     }
+
+    const totalRain = aggregateReadings(lastMonths);
+    return (
+        <Card
+            title="Por meses"
+            right={
+                <div>
+                    {formatNumber(totalRain)}
+                    <SROnly>mm en los ultimos 12 meses</SROnly>
+                </div>
+            }
+        >
+            <VerticalRainList readings={reverse(lastMonths)} formatter={monthFormatter.format} />
+        </Card>
+    );
 };
 
 const getStation = async (stationId: string) => {
@@ -173,14 +162,13 @@ const MapLink = ({station, children}: {station: Station; children: React.ReactNo
     );
 };
 
-const StationPage = async ({params}: {params: {id: string}}) => {
+const StationPage = async ({params}: {params: Promise<{id: string}>}) => {
+    const {id} = await params;
     let station: Station;
     try {
-        station = await getStation(params.id);
+        station = await getStation(id);
     } catch (err) {
-        if (isNotFoundError(err)) {
-            throw err;
-        }
+        unstable_rethrow(err);
         return <ServiceErrorPage error={err} />;
     }
 
@@ -198,19 +186,19 @@ const StationPage = async ({params}: {params: {id: string}}) => {
                 <RainErrorBoundary>
                     <Stack gap={24}>
                         <Suspense fallback={<RainSummary />}>
-                            <TodaySummary stationId={params.id} />
+                            <TodaySummary stationId={id} />
                         </Suspense>
 
                         <Stack gap={16}>
                             <Suspense fallback={<Card title="Últimas 24h">Cargando...</Card>}>
-                                <LastHours stationId={params.id} />
+                                <LastHours stationId={id} />
                                 <CardErrorBoundary title="Últimos días">
                                     <Suspense fallback={<Card title="Últimos días">Cargando...</Card>}>
-                                        <LastDays stationId={params.id} />
+                                        <LastDays stationId={id} />
 
                                         <CardErrorBoundary title="Por meses">
                                             <Suspense fallback={<Card title="Por meses">Cargando...</Card>}>
-                                                <LastMonths stationId={params.id} />
+                                                <LastMonths stationId={id} />
                                             </Suspense>
                                         </CardErrorBoundary>
                                     </Suspense>
@@ -258,10 +246,11 @@ const StationPage = async ({params}: {params: {id: string}}) => {
     );
 };
 
-export const generateMetadata = async ({params}: {params: {id: string}}) => {
+export const generateMetadata = async ({params}: {params: Promise<{id: string}>}) => {
+    const {id} = await params;
     try {
         const stations = await getStations();
-        const station = stations.find((station) => station.id === params.id);
+        const station = stations.find((station) => station.id === id);
 
         if (!station) {
             return {};
@@ -272,6 +261,7 @@ export const generateMetadata = async ({params}: {params: {id: string}}) => {
             description: `Registro de lluvia en la estacion meteorológica de ${station.name} (${station.province})`,
         };
     } catch (err) {
+        unstable_rethrow(err);
         return {};
     }
 };

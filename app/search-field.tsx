@@ -5,9 +5,9 @@ import {useId, useTransition} from 'react';
 import * as styles from './search-field.css';
 import {vars} from './global.css';
 
-const debounce = <F extends (...args: Array<any>) => void>(func: F, timeout = 500): F => {
-    let timer: NodeJS.Timeout;
-    return ((...args) => {
+const debounce = <F extends (...args: never[]) => void>(func: F, timeout = 500): F => {
+    let timer: ReturnType<typeof setTimeout>;
+    return ((...args: Parameters<F>) => {
         clearTimeout(timer);
         timer = setTimeout(() => {
             func(...args);

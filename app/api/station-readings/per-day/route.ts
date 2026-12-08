@@ -19,7 +19,7 @@ export const GET = async (request: Request) => {
     try {
         const readings = await getReadingsByDay(stationId, Number(from), Number(to));
         return Response.json({readings});
-    } catch (err: any) {
+    } catch (err) {
         return aemetErrorResponse(err);
     }
 };

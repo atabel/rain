@@ -50,11 +50,18 @@ export const CardErrorBoundary = ({title, children}: Props) => {
     );
 };
 
+const NOT_FOUND_DIGEST = 'NEXT_HTTP_ERROR_FALLBACK;404';
+
+const getDigest = (error: unknown) =>
+    typeof error === 'object' && error !== null && 'digest' in error
+        ? (error as {digest?: string}).digest
+        : undefined;
+
 export const RainErrorBoundary = ({children}: {children: React.ReactNode}) => {
     return (
         <ErrorBoundary
             fallbackRender={({resetErrorBoundary, error}) => {
-                if (error.digest === 'NEXT_NOT_FOUND') {
+                if (getDigest(error) === NOT_FOUND_DIGEST) {
                     throw error; // Handle in not-found.tsx
                 }
                 return (

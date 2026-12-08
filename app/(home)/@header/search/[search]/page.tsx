@@ -1,17 +1,19 @@
 import {getStations} from '@/lib/api';
+import {unstable_rethrow} from 'next/navigation';
 
-const SearchHeader = async ({params}: {params: {search: string}}) => {
-    const search = params.search ?? '';
+const SearchHeader = async ({params}: {params: Promise<{search: string}>}) => {
+    const {search = ''} = await params;
+    let count: number | undefined;
     try {
-        const stations = (await getStations()).filter(
+        count = (await getStations()).filter(
             (station) =>
                 station.name.toLowerCase().includes(search.trim().toLowerCase()) ||
                 station.province.toLowerCase().includes(search.trim().toLowerCase())
-        );
-        return <>Estaciones ({stations.length})</>;
-    } catch {
-        return <>Estaciones</>;
+        ).length;
+    } catch (err) {
+        unstable_rethrow(err);
     }
+    return <>Estaciones{typeof count === 'number' ? ` (${count})` : ''}</>;
 };
 
 export default SearchHeader;

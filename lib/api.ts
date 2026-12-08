@@ -7,7 +7,7 @@ export type Station = aemet.Station;
 export type AemetErrorReason = aemet.AemetErrorReason;
 export {AemetError};
 
-const handleAemetError = (err: any) => {
+const handleAemetError = (err: unknown) => {
     if (err instanceof AemetError) {
         console.error(`[AEMET] ${err.reason} (${err.status})`, err.message);
         if (err.reason === 'not-found') {
@@ -19,14 +19,11 @@ const handleAemetError = (err: any) => {
     throw err;
 };
 
-export const isNotFoundError = (err: unknown) =>
-    typeof err === 'object' && err !== null && (err as {digest?: string}).digest === 'NEXT_NOT_FOUND';
-
 export const getStations = async (): Promise<Array<aemet.Station>> => {
     try {
         const res = await aemet.getStations();
         return res;
-    } catch (err: any) {
+    } catch (err) {
         return handleAemetError(err);
     }
 };
@@ -34,7 +31,7 @@ export const getStations = async (): Promise<Array<aemet.Station>> => {
 export const getLastHours = async (stationId: string): Promise<Array<aemet.Reading>> => {
     try {
         return await aemet.getTodayReadings(stationId);
-    } catch (err: any) {
+    } catch (err) {
         return handleAemetError(err);
     }
 };
@@ -46,7 +43,7 @@ export const getPerDay = async (
 ): Promise<Array<aemet.Reading>> => {
     try {
         return await aemet.getReadingsByDay(stationId, from, to);
-    } catch (err: any) {
+    } catch (err) {
         return handleAemetError(err);
     }
 };
@@ -54,7 +51,7 @@ export const getPerDay = async (
 export const getPerMonth = async (stationId: string): Promise<Array<aemet.Reading>> => {
     try {
         return await aemet.getReadingsByMonth(stationId);
-    } catch (err: any) {
+    } catch (err) {
         return handleAemetError(err);
     }
 };
