@@ -189,6 +189,10 @@ const createReadingFromMontly =
         stationId,
     });
 
+// `use cache: remote` stores entries in the hosting provider's shared cache.
+// Plain `use cache` is in-memory, so on serverless every instance can miss and
+// call AEMET again until the API rate-limits us.
+//
 // AEMET errors lose their class and properties when thrown across a `use cache`
 // boundary, so cached functions return a result object instead. The caller
 // re-creates the `AemetError` outside the cache scope, where `lib/api` can still
@@ -228,7 +232,7 @@ const unwrap = <T>(result: CachedResult<T>): T => {
 };
 
 const fetchStations = async (): Promise<CachedResult<Array<StationFromServer>>> => {
-    'use cache';
+    'use cache: remote';
     return guard(
         () => {
             cacheLife('aemetStations');
@@ -248,7 +252,7 @@ const fetchTodayReadings = async (
     stationId: string,
     startOfCurrentHour: number
 ): Promise<CachedResult<Array<HourlyReadingFromServer>>> => {
-    'use cache';
+    'use cache: remote';
     return guard(
         () => {
             cacheLife('aemetTodayReadings');
@@ -313,7 +317,7 @@ const parseLastDays = (xml: string, stationId: string): Array<Reading> => {
 };
 
 const fetchLastDays = async (stationId: string): Promise<CachedResult<Array<Reading>>> => {
-    'use cache';
+    'use cache: remote';
     return guard(
         () => {
             cacheLife('aemetLastDays');
@@ -340,7 +344,7 @@ const fetchDailyReadings = async (
     startDate: string,
     endDate: string
 ): Promise<CachedResult<Array<DailyReadingFromServer>>> => {
-    'use cache';
+    'use cache: remote';
     return guard(
         () => {
             cacheLife('aemetDailyReadings');
@@ -396,7 +400,7 @@ const fetchMonthlyReadings = async (
     stationId: string,
     currentYear: number
 ): Promise<CachedResult<Array<MontlyReadingFromServer>>> => {
-    'use cache';
+    'use cache: remote';
     return guard(
         () => {
             cacheLife('aemetMonthlyReadings');
