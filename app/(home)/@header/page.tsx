@@ -1,8 +1,12 @@
 import {getStations} from '@/lib/api';
 
 const Header = async () => {
-    const stations = await getStations();
-    return <>Estaciones ({stations.length})</>;
+    try {
+        const stations = await getStations();
+        return <>Estaciones ({stations.length})</>;
+    } catch {
+        return <>Estaciones</>;
+    }
 };
 
 export default Header;

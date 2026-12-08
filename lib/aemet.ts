@@ -13,6 +13,27 @@ export type Reading = {
     stationId: string;
 };
 
+export type AemetErrorReason = 'not-found' | 'expired-key' | 'forbidden' | 'rate-limited' | 'unavailable';
+
+const STATUS_TO_REASON: Record<number, AemetErrorReason> = {
+    404: 'not-found',
+    401: 'expired-key',
+    403: 'forbidden',
+    429: 'rate-limited',
+};
+
+export class AemetError extends Error {
+    status: number;
+    reason: AemetErrorReason;
+
+    constructor(status: number, description?: string) {
+        super(description || 'AEMET is not available');
+        this.name = 'AemetError';
+        this.status = status;
+        this.reason = STATUS_TO_REASON[status] ?? 'unavailable';
+    }
+}
+
 const API_KEY = String(process.env.AEMET_API_KEY);
 
 const API_URL = 'https://opendata.aemet.es/opendata/api/';
@@ -31,11 +52,21 @@ const apiUrl = (path: string) => {
 };
 
 const fetchJson = async <T>(url: string, requestOptions?: RequestInit): Promise<T> => {
-    const res = await fetch(url, requestOptions);
+    let res: Response;
+    try {
+        res = await fetch(url, requestOptions);
+    } catch (err) {
+        console.error('[AEMET] Network error', url, err);
+        throw new AemetError(0, 'No se ha podido conectar con AEMET');
+    }
     const decoder = new TextDecoder('ISO-8859-15');
     const text = decoder.decode(await res.arrayBuffer());
-    const decodedJson = JSON.parse(text);
-    return decodedJson;
+    try {
+        return JSON.parse(text) as T;
+    } catch (err) {
+        console.error('[AEMET] Invalid json', url, text.slice(0, 300));
+        throw new AemetError(res.status, 'AEMET ha devuelto una respuesta no válida');
+    }
 };
 
 const apiCall = async <T>(path: string, requestOptions?: RequestInit, retry: number = 0): Promise<T> => {
@@ -44,11 +75,11 @@ const apiCall = async <T>(path: string, requestOptions?: RequestInit, retry: num
         url = addQueryParam(url, 'nocache', String(Date.now()));
     }
     console.log(`[AEMET] Call ${path}`);
-    const res = await fetchJson<{estado: number; datos: string}>(url, requestOptions);
+    const res = await fetchJson<{estado: number; datos: string; descripcion?: string}>(url, requestOptions);
 
     if (res.estado !== 200 || !res.datos) {
         console.error(`[AEMET] Error response for ${path} (retry ${retry})`, res);
-        throw res;
+        throw new AemetError(res.estado, res.descripcion);
     }
 
     let datosUrl = res.datos;
@@ -65,7 +96,7 @@ const apiCall = async <T>(path: string, requestOptions?: RequestInit, retry: num
             return apiCall(path, {cache: 'no-store'}, retry + 1);
         } else {
             console.error(`[AEMET] Error datos response (retry ${retry}) for ${path} ${datosUrl}`, finalRes);
-            throw finalRes;
+            throw new AemetError(finalRes.estado, finalRes.descripcion);
         }
     }
 
@@ -198,64 +229,48 @@ const getApiDateFromTs = (ts: number) => {
     return `${year}-${month}-${day}T${hour}:${min}:${sec}UTC`;
 };
 
-const spanishToEnglishMonths = {
-    'ene.': 'jan',
-    'feb.': 'feb',
-    'mar.': 'mar',
-    'abr.': 'apr',
-    'may.': 'may',
-    'jun.': 'jun',
-    'jul.': 'jul',
-    'ago.': 'aug',
-    'sep.': 'sep',
-    'oct.': 'oct',
-    'nov.': 'nov',
-    'dic.': 'dec',
+// the old csv endpoint (ultimosdatos_XXXX_resumenes-diarios-anteriores.csv) stopped
+// returning csv and now serves the html page of the station. This is the xml endpoint
+// the aemet website itself uses to render the "last days" table: the same data, no lag.
+const LAST_DAYS_URL = (stationId: string) =>
+    `https://www.aemet.es/es/api-eltiempo/udat/tablas-graficas/diario/9/${encodeURIComponent(stationId)}`;
+
+const PERIOD_REGEX = /<periodo[^>]*local="([^"]+)"[^>]*>([\s\S]*?)<\/periodo>/g;
+
+const parseLastDays = (xml: string, stationId: string): Array<Reading> => {
+    const readings: Array<Reading> = [];
+    const periodRegex = new RegExp(PERIOD_REGEX);
+    let match: RegExpExecArray | null;
+    while ((match = periodRegex.exec(xml))) {
+        const localDate = match[1];
+        const periodXml = match[2];
+        const rain = /<pre_0024>([^<]*)<\/pre_0024>/.exec(periodXml)?.[1];
+        readings.push({
+            // aemet uses local dates, the rest of the app works with utc midnights
+            time: new Date(localDate.slice(0, 10)).getTime(),
+            rain: parseApiNum(rain ?? ''),
+            stationId,
+        });
+    }
+    return readings.sort((a, b) => a.time - b.time);
 };
 
-const parseSpanishDate = (spanishDate: string): Date => {
-    const englishDate = Object.entries(spanishToEnglishMonths).reduce((acc, [spanishMonth, englishMonth]) => {
-        return acc.replace(spanishMonth, englishMonth);
-    }, spanishDate);
-    return new Date(englishDate);
-};
-
-const getLastDaysFromCsv = async (stationId: string): Promise<Array<Reading>> => {
-    // using this startOfDay as url param to invalidate cache and get fresh data
-    const today = new Date();
-    const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-    const url = `https://www.aemet.es/es/eltiempo/observacion/ultimosdatos_${stationId}_resumenes-diarios-anteriores.csv?l=${stationId}&datos=det&w=2&d=${startOfDay}`;
-
+const getLastDays = async (stationId: string): Promise<Array<Reading>> => {
+    const url = LAST_DAYS_URL(stationId);
+    console.log('[AEMET] Last days', url);
     const res = await fetch(url, {
         next: {
-            revalidate: 60 * 60 * 1, // 1 hours
+            revalidate: 10 * 60, // 10 minutes
         },
     });
-    const decoder = new TextDecoder('ISO-8859-15');
-    const text = decoder.decode(await res.arrayBuffer());
-    const readings: Array<Reading> = [];
-    console.log('[AEMET] CSV', url);
-    try {
-        text.split('\n')
-            .slice(4, -1)
-            .forEach((line) => {
-                const [date, _maxTemp, _minTemp, _avgTemp, _wind1, _wind2, rain] = line.split(',');
-                const parsedDate = parseSpanishDate(date);
-                readings.unshift({
-                    time: parsedDate.getTime(),
-                    rain: parseApiNum(rain.replace(/"/g, '')),
-                    stationId,
-                });
-            });
-    } catch (e) {
-        // when there is no data for the asked station, the aemet page returns an html instead of a CSV
-        // so the parsing will fail
-        console.error('[AEMET] CSV is invalid', url, text.slice(0, 400));
-        // mimic the api error shape
-        throw {estado: 404, descripcion: 'CSV is invalid'};
+
+    if (!res.ok) {
+        console.error('[AEMET] Last days error', url, res.status);
+        throw new AemetError(res.status, 'Los datos de los últimos días no están disponibles');
     }
 
-    return readings;
+    const text = new TextDecoder('ISO-8859-15').decode(await res.arrayBuffer());
+    return parseLastDays(text, stationId);
 };
 
 const getReadingsByDayFromApi = async (stationId: string, from: number, to: number) => {
@@ -287,21 +302,21 @@ export const getReadingsByDay = async (
     from: number,
     to: number
 ): Promise<Array<Reading>> => {
-    // this csv gives us the rain in the last 7 days
-    const csvReadingsPromise = getLastDaysFromCsv(stationId);
-    // this api usually don't have info of the last 3 days, so we compliment data with the csv
+    // this xml gives us the rain in the last 7 days
+    const lastDaysPromise = getLastDays(stationId);
+    // the climatological api lags behind a few days, so we only use it for older data
     const apiReadingsPromise = needsReadingsOlderThanOneWeek(from)
         ? getReadingsByDayFromApi(stationId, from, to)
         : Promise.resolve([]);
 
-    const csvReadings = await csvReadingsPromise;
-    const firstCsvReading = csvReadings[0];
+    const lastDays = await lastDaysPromise;
+    const firstLastDay = lastDays[0];
 
-    const historicalReadings = (await apiReadingsPromise).filter(
-        (reading) => reading.time < Number(firstCsvReading.time)
+    const historicalReadings = (await apiReadingsPromise).filter((reading) =>
+        firstLastDay ? reading.time < firstLastDay.time : true
     );
 
-    return [...historicalReadings, ...csvReadings];
+    return [...historicalReadings, ...lastDays];
 };
 
 export const getReadingsByMonth = async (stationId: string): Promise<Array<Reading>> => {
