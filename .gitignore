@@ -33,7 +33,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-.eslintcache
+
+# rstack
+.rstack/cache
+.rstack/hooks/_
 
 # yarn
 .yarn/*

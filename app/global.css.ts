@@ -46,7 +46,10 @@ createGlobalTheme(':root', vars, {colors, fontSizes});
 type ColorVarName = (typeof vars.colors)[keyof typeof vars.colors];
 
 const darkModeVarsDeclaration: Record<ColorVarName, string> = Object.fromEntries(
-    Object.entries(vars.colors).map(([color, cssVar]) => [cssVar, (darkModeColors as any)[color]])
+    Object.entries(vars.colors).map(([color, cssVar]) => [
+        cssVar,
+        darkModeColors[color as keyof typeof darkModeColors],
+    ])
 );
 
 globalStyle(':root', {
