@@ -1,8 +1,10 @@
 import {getStations} from '@/lib/api';
 import {unstable_rethrow} from 'next/navigation';
+import {io} from 'next/cache';
 
 const SearchHeader = async ({params}: {params: Promise<{search: string}>}) => {
     const {search = ''} = await params;
+    await io();
     let count: number | undefined;
     try {
         count = (await getStations()).filter(

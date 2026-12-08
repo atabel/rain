@@ -1,6 +1,7 @@
 import {Stack} from '@/components/flex';
 import Title from '@/components/title';
-import SearchField from '../search-field';
+import {Suspense} from 'react';
+import SearchField, {SearchFieldFallback} from '../search-field';
 
 export default function RootLayout({
     children,
@@ -12,8 +13,12 @@ export default function RootLayout({
     return (
         <main style={{padding: '24px 16px', maxWidth: 1024, margin: '0 auto'}}>
             <Stack gap={16}>
-                <Title>{header ?? 'Estaciones'}</Title>
-                <SearchField />
+                <Title>
+                    <Suspense fallback="Estaciones">{header ?? 'Estaciones'}</Suspense>
+                </Title>
+                <Suspense fallback={<SearchFieldFallback />}>
+                    <SearchField />
+                </Suspense>
                 {children}
             </Stack>
         </main>

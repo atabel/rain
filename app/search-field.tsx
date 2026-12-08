@@ -15,6 +15,8 @@ const debounce = <F extends (...args: never[]) => void>(func: F, timeout = 500):
     }) as F;
 };
 
+export const SearchFieldFallback = () => <div className={[styles.field, styles.fallback].join(' ')} />;
+
 const SearchField = () => {
     const id = useId();
     const router = useRouter();

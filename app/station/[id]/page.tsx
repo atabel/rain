@@ -1,4 +1,4 @@
-import {getLastHours, getPerDay, getPerMonth, getStations, type Reading, type Station} from '@/lib/api';
+import {getLastHours, getLastWeek, getPerMonth, getStations, type Reading, type Station} from '@/lib/api';
 import {ServiceErrorCard, ServiceErrorPage} from '@/components/service-error';
 import {vars} from '@/app/global.css';
 import Card from '@/components/card';
@@ -71,20 +71,16 @@ const LastHours = async ({stationId}: {stationId: string}) => {
     );
 };
 
-const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
-
 const LastDays = async ({stationId}: {stationId: string}) => {
     let readings: Array<Reading>;
     let todayReading: Reading;
     try {
-        const today = new Date();
-        const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-        const lastDays = await getPerDay(stationId, startOfToday - ONE_WEEK, startOfToday);
+        const {readings: lastDays, todayTime} = await getLastWeek(stationId);
 
         const todayRains = await getTodayRains(stationId);
         const aggregatedTodayRain = aggregateReadings(todayRains);
 
-        todayReading = {rain: aggregatedTodayRain, time: today.getTime(), stationId};
+        todayReading = {rain: aggregatedTodayRain, time: todayTime, stationId};
         readings = [todayReading, ...reverse(lastDays)];
     } catch (err) {
         unstable_rethrow(err);
@@ -163,7 +159,7 @@ const MapLink = ({station, children}: {station: Station; children: React.ReactNo
     );
 };
 
-const StationPage = async ({params}: {params: Promise<{id: string}>}) => {
+const StationContent = async ({params}: {params: Promise<{id: string}>}) => {
     const {id} = await params;
     let station: Station;
     try {
@@ -246,6 +242,21 @@ const StationPage = async ({params}: {params: Promise<{id: string}>}) => {
         </div>
     );
 };
+
+const StationFallback = () => (
+    <div>
+        <main style={{padding: '24px 16px', maxWidth: 1024, margin: '0 auto'}}>
+            <Title>Cargando...</Title>
+        </main>
+        <div style={{width: '100%', height: 56}} />
+    </div>
+);
+
+const StationPage = ({params}: {params: Promise<{id: string}>}) => (
+    <Suspense fallback={<StationFallback />}>
+        <StationContent params={params} />
+    </Suspense>
+);
 
 export const generateMetadata = async ({params}: {params: Promise<{id: string}>}) => {
     const {id} = await params;

@@ -7,6 +7,35 @@ const withVanillaExtract = createVanillaExtractPlugin({
 });
 
 const nextConfig: NextConfig = {
+    cacheComponents: true,
+    partialPrefetching: true,
+    cacheLife: {
+        aemetStations: {
+            stale: 5 * 60, // 5 minutes
+            revalidate: 60 * 60 * 24, // 24 hours
+            expire: 60 * 60 * 24 * 7, // 7 days
+        },
+        aemetTodayReadings: {
+            stale: 5 * 60, // 5 minutes
+            revalidate: 10 * 60, // 10 minutes
+            expire: 60 * 60, // 1 hour
+        },
+        aemetDailyReadings: {
+            stale: 5 * 60, // 5 minutes
+            revalidate: 60 * 60, // 1 hour
+            expire: 60 * 60 * 24, // 1 day
+        },
+        aemetLastDays: {
+            stale: 5 * 60, // 5 minutes
+            revalidate: 10 * 60, // 10 minutes
+            expire: 60 * 60, // 1 hour
+        },
+        aemetMonthlyReadings: {
+            stale: 5 * 60, // 5 minutes
+            revalidate: 60 * 60 * 24, // 24 hours
+            expire: 60 * 60 * 24 * 7, // 7 days
+        },
+    },
     turbopack: {
         root: process.cwd(),
     },

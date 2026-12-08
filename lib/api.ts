@@ -5,6 +5,7 @@ import {AemetError} from './aemet';
 export type Reading = aemet.Reading;
 export type Station = aemet.Station;
 export type AemetErrorReason = aemet.AemetErrorReason;
+export type LastWeekReadings = aemet.LastWeekReadings;
 export {AemetError};
 
 const handleAemetError = (err: unknown) => {
@@ -31,6 +32,14 @@ export const getStations = async (): Promise<Array<aemet.Station>> => {
 export const getLastHours = async (stationId: string): Promise<Array<aemet.Reading>> => {
     try {
         return await aemet.getTodayReadings(stationId);
+    } catch (err) {
+        return handleAemetError(err);
+    }
+};
+
+export const getLastWeek = async (stationId: string): Promise<aemet.LastWeekReadings> => {
+    try {
+        return await aemet.getLastWeekReadings(stationId);
     } catch (err) {
         return handleAemetError(err);
     }
