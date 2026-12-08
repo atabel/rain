@@ -249,8 +249,7 @@ export const getStations = async (): Promise<Array<Station>> => {
 };
 
 const fetchTodayReadings = async (
-    stationId: string,
-    startOfCurrentHour: number
+    stationId: string
 ): Promise<CachedResult<Array<HourlyReadingFromServer>>> => {
     'use cache: remote';
     return guard(
@@ -258,23 +257,25 @@ const fetchTodayReadings = async (
             cacheLife('aemetTodayReadings');
             cacheTag(...stationTags('today', stationId));
         },
-        () =>
-            apiCall<Array<HourlyReadingFromServer>>(
+        () => {
+            // reading the clock inside the cache scope keeps the page cacheable
+            // and lets the whole station route be prefetched
+            const today = new Date();
+            const startOfCurrentHour = new Date(
+                today.getFullYear(),
+                today.getMonth(),
+                today.getDate(),
+                today.getHours()
+            ).getTime();
+            return apiCall<Array<HourlyReadingFromServer>>(
                 `observacion/convencional/datos/estacion/${stationId}?d=${startOfCurrentHour}`
-            )
+            );
+        }
     );
 };
 
 export const getTodayReadings = async (stationId: string): Promise<Array<Reading>> => {
-    // using this startOfCurrentHour as url param to invalidate cache and get fresh data
-    const today = new Date();
-    const startOfCurrentHour = new Date(
-        today.getFullYear(),
-        today.getMonth(),
-        today.getDate(),
-        today.getHours()
-    ).getTime();
-    const readings = unwrap(await fetchTodayReadings(stationId, startOfCurrentHour));
+    const readings = unwrap(await fetchTodayReadings(stationId));
     return readings.map(createReading(stationId));
 };
 
@@ -396,47 +397,65 @@ export const getReadingsByDay = async (
     return [...historicalReadings, ...lastDays];
 };
 
-const fetchMonthlyReadings = async (
-    stationId: string,
-    currentYear: number
-): Promise<CachedResult<Array<MontlyReadingFromServer>>> => {
+export type LastWeekReadings = {readings: Array<Reading>; todayTime: number};
+
+const fetchLastWeekReadings = async (stationId: string): Promise<CachedResult<LastWeekReadings>> => {
+    'use cache: remote';
+    return guard(
+        () => {
+            cacheLife('aemetLastDays');
+            cacheTag(...stationTags('daily', stationId));
+        },
+        async () => {
+            const today = new Date();
+            const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+            const readings = await getReadingsByDay(stationId, startOfToday - ONE_WEEK, startOfToday);
+            return {readings, todayTime: today.getTime()};
+        }
+    );
+};
+
+export const getLastWeekReadings = async (stationId: string): Promise<LastWeekReadings> =>
+    unwrap(await fetchLastWeekReadings(stationId));
+
+const fetchMonthlyReadings = async (stationId: string): Promise<CachedResult<Array<Reading>>> => {
     'use cache: remote';
     return guard(
         () => {
             cacheLife('aemetMonthlyReadings');
             cacheTag(...stationTags('monthly', stationId));
         },
-        () =>
-            apiCall<Array<MontlyReadingFromServer>>(
+        async () => {
+            const today = new Date();
+            const currentYear = today.getUTCFullYear();
+            const currentMonth = today.getUTCMonth() + 1;
+
+            const readings = await apiCall<Array<MontlyReadingFromServer>>(
                 `valores/climatologicos/mensualesanuales/datos/anioini/${
                     currentYear - 1
                 }/aniofin/${currentYear}/estacion/${stationId}`
-            )
+            );
+
+            return readings
+                .filter((r) => {
+                    const [readingYear, readingMonth] = r.fecha.split('-');
+
+                    // aemet uses the month 13 to aggregate the data of the whole year
+                    if (readingMonth === '13') {
+                        return false;
+                    }
+
+                    if (Number(readingYear) === currentYear) {
+                        return Number(readingMonth) < currentMonth;
+                    } else {
+                        return Number(readingMonth) >= currentMonth;
+                    }
+                })
+                .map(createReadingFromMontly(stationId))
+                .sort((a, b) => a.time - b.time);
+        }
     );
 };
 
-export const getReadingsByMonth = async (stationId: string): Promise<Array<Reading>> => {
-    const today = new Date();
-    const currentYear = today.getUTCFullYear();
-    const currentMonth = today.getUTCMonth() + 1;
-
-    const readings = unwrap(await fetchMonthlyReadings(stationId, currentYear));
-
-    return readings
-        .filter((r) => {
-            const [readingYear, readingMonth] = r.fecha.split('-');
-
-            // aemet uses the month 13 to aggregate the data of the whole year
-            if (readingMonth === '13') {
-                return false;
-            }
-
-            if (Number(readingYear) === currentYear) {
-                return Number(readingMonth) < currentMonth;
-            } else {
-                return Number(readingMonth) >= currentMonth;
-            }
-        })
-        .map(createReadingFromMontly(stationId))
-        .sort((a, b) => a.time - b.time);
-};
+export const getReadingsByMonth = async (stationId: string): Promise<Array<Reading>> =>
+    unwrap(await fetchMonthlyReadings(stationId));

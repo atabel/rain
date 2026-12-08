@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import PrefetchLink from '@/app/prefetch-link';
 import Card from '@/components/card';
 import {Stack} from '@/components/flex';
 import * as styles from './list.css';
@@ -39,7 +39,10 @@ const StationsList = ({stations}: Props) => {
                                 <ul className={styles.list}>
                                     {stationsByProvince[province].sort(compareStationName).map((station) => (
                                         <li key={station.id} value={station.id} className={styles.row}>
-                                            <Link href={`/station/${station.id}`} className={styles.rowLink}>
+                                            <PrefetchLink
+                                                href={`/station/${station.id}`}
+                                                className={styles.rowLink}
+                                            >
                                                 <div className={styles.rowText}>{station.name}</div>
                                                 <svg
                                                     style={{marginRight: -6, display: 'block'}}
@@ -49,7 +52,7 @@ const StationsList = ({stations}: Props) => {
                                                 >
                                                     <use href="#chevron" />
                                                 </svg>
-                                            </Link>
+                                            </PrefetchLink>
                                         </li>
                                     ))}
                                 </ul>

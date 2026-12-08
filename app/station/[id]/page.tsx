@@ -1,4 +1,4 @@
-import {getLastHours, getPerDay, getPerMonth, getStations, type Reading, type Station} from '@/lib/api';
+import {getLastHours, getLastWeek, getPerMonth, getStations, type Reading, type Station} from '@/lib/api';
 import {ServiceErrorCard, ServiceErrorPage} from '@/components/service-error';
 import {vars} from '@/app/global.css';
 import Card from '@/components/card';
@@ -10,7 +10,6 @@ import Title from '@/components/title';
 import {formatNumber} from '@/utils/number-formatter';
 import Link from 'next/link';
 import {notFound, unstable_rethrow} from 'next/navigation';
-import {io} from 'next/cache';
 import {Suspense} from 'react';
 import {CardErrorBoundary, RainErrorBoundary} from './error-boundaries';
 
@@ -72,20 +71,16 @@ const LastHours = async ({stationId}: {stationId: string}) => {
     );
 };
 
-const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
-
 const LastDays = async ({stationId}: {stationId: string}) => {
     let readings: Array<Reading>;
     let todayReading: Reading;
     try {
-        const today = new Date();
-        const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-        const lastDays = await getPerDay(stationId, startOfToday - ONE_WEEK, startOfToday);
+        const {readings: lastDays, todayTime} = await getLastWeek(stationId);
 
         const todayRains = await getTodayRains(stationId);
         const aggregatedTodayRain = aggregateReadings(todayRains);
 
-        todayReading = {rain: aggregatedTodayRain, time: today.getTime(), stationId};
+        todayReading = {rain: aggregatedTodayRain, time: todayTime, stationId};
         readings = [todayReading, ...reverse(lastDays)];
     } catch (err) {
         unstable_rethrow(err);
@@ -166,8 +161,6 @@ const MapLink = ({station, children}: {station: Station; children: React.ReactNo
 
 const StationContent = async ({params}: {params: Promise<{id: string}>}) => {
     const {id} = await params;
-    // the cards read the current time, render them per request instead of a prefetch
-    await io();
     let station: Station;
     try {
         station = await getStation(id);
