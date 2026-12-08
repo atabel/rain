@@ -156,6 +156,7 @@ const MapLink = ({station, children}: {station: Station; children: React.ReactNo
             aria-label="Ver estación meteorológica en Google Maps"
             href={`https://maps.google.com/?q=${station.lat},${station.lon}&ll=${station.lat},${station.lon}&z=14`}
             target="_blank"
+            rel="noreferrer"
         >
             {children}
         </a>

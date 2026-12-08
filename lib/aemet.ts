@@ -65,7 +65,7 @@ const fetchJson = async <T>(url: string): Promise<T> => {
     const text = decoder.decode(await res.arrayBuffer());
     try {
         return JSON.parse(text) as T;
-    } catch (err) {
+    } catch {
         console.error('[AEMET] Invalid json', url, text.slice(0, 300));
         throw new AemetError(res.status, 'AEMET ha devuelto una respuesta no válida');
     }
@@ -185,7 +185,7 @@ const createReadingFromMontly =
     (stationId: string) =>
     ({fecha, p_mes}: MontlyReadingFromServer): Reading => ({
         time: new Date(fecha).getTime(),
-        rain: typeof p_mes !== undefined ? parseApiNum(p_mes) : null,
+        rain: typeof p_mes !== 'undefined' ? parseApiNum(p_mes) : null,
         stationId,
     });
 

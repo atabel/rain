@@ -16,6 +16,7 @@ export const HorizontalRainList = ({readings}: Props) => {
     });
     return (
         // tabindex="0" because scrollable content should be focusable https://dequeuniversity.com/rules/axe/4.9/scrollable-region-focusable?application=AxeChrome
+        // rslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         <div className={styles.horizontalList} tabIndex={0}>
             <Inline as="ul" gap={16}>
                 {readings.map((reading, idx) => (

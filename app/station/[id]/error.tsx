@@ -4,7 +4,7 @@ import {Stack} from '@/components/flex';
 import Title from '@/components/title';
 import {useRouter} from 'next/navigation';
 
-const ErrorPage = ({error, reset}: {error: Error & {digest?: string}; reset: () => void}) => {
+const ErrorPage = ({error: _error, reset}: {error: Error & {digest?: string}; reset: () => void}) => {
     const router = useRouter();
 
     return (

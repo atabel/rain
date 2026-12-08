@@ -33,7 +33,7 @@ const StationsList = ({stations}: Props) => {
             <Stack gap={16} as="ul">
                 {Object.keys(stationsByProvince)
                     .sort()
-                    .map((province, idx) => (
+                    .map((province) => (
                         <li key={province}>
                             <Card title={province} right={`(${stationsByProvince[province].length})`}>
                                 <ul className={styles.list}>
