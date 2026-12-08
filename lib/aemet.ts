@@ -1,4 +1,5 @@
 import {cacheLife, cacheTag} from 'next/cache';
+import {stationsWithoutData} from './stations-without-data';
 
 export type Station = {
     id: string;
@@ -215,9 +216,15 @@ const guard = async <T>(applyCache: () => void, run: () => Promise<T>): Promise<
     try {
         data = await run();
     } catch (err) {
-        // keep failures out of prerenders and only replay them for a moment,
-        // so a transient AEMET error doesn't stick for the full data lifetime
-        cacheLife({stale: 0, revalidate: 1, expire: 2});
+        if (err instanceof AemetError && err.reason === 'not-found') {
+            // a station with no data will stay empty for a while, so keep the
+            // miss out of the hot path instead of calling AEMET on every request
+            cacheLife({stale: 5 * 60, revalidate: 60 * 60, expire: 60 * 60 * 6});
+        } else {
+            // keep transient failures out of prerenders and replay them for a
+            // moment, so they don't stick for the full data lifetime
+            cacheLife({stale: 0, revalidate: 1, expire: 2});
+        }
         return toFailure(err);
     }
     applyCache();
@@ -245,7 +252,7 @@ const fetchStations = async (): Promise<CachedResult<Array<StationFromServer>>> 
 
 export const getStations = async (): Promise<Array<Station>> => {
     const stations = unwrap(await fetchStations());
-    return stations.map(createStation);
+    return stations.filter((station) => !stationsWithoutData.has(station.indicativo)).map(createStation);
 };
 
 const fetchTodayReadings = async (
@@ -375,19 +382,32 @@ const needsReadingsOlderThanOneWeek = (from: number) => {
     return from < oneWeekAgo;
 };
 
+const isNotFound = (err: unknown) => err instanceof AemetError && err.reason === 'not-found';
+
 export const getReadingsByDay = async (
     stationId: string,
     from: number,
     to: number
 ): Promise<Array<Reading>> => {
     // this xml gives us the rain in the last 7 days
-    const lastDaysPromise = fetchLastDays(stationId).then(unwrap);
-    // the climatological api lags behind a few days, so we only use it for older data
-    const apiReadingsPromise = needsReadingsOlderThanOneWeek(from)
-        ? getReadingsByDayFromApi(stationId, from, to)
-        : Promise.resolve([]);
+    let lastDays: Array<Reading> = [];
+    try {
+        lastDays = await fetchLastDays(stationId).then(unwrap);
+    } catch (err) {
+        // some climatological stations are not published on the aemet website,
+        // so we fall back to the climatological api below
+        if (!isNotFound(err)) {
+            throw err;
+        }
+    }
 
-    const [lastDays, apiReadings] = await Promise.all([lastDaysPromise, apiReadingsPromise]);
+    // the climatological api lags behind a few days, so we only use it for older
+    // data, or when the website xml has no data for this station
+    const apiReadings =
+        needsReadingsOlderThanOneWeek(from) || lastDays.length === 0
+            ? await getReadingsByDayFromApi(stationId, from, to)
+            : [];
+
     const firstLastDay = lastDays[0];
 
     const historicalReadings = apiReadings.filter((reading) =>
