@@ -2,6 +2,7 @@ import Card from './card';
 import {Stack} from './flex';
 import Title from './title';
 import {AemetError, type AemetErrorReason} from '@/lib/api';
+import Link from 'next/link';
 
 const MESSAGES: Record<AemetErrorReason, {title: string; message: string}> = {
     'not-found': {
@@ -44,7 +45,7 @@ export const ServiceError = ({error}: Props) => {
             <h2 style={{textAlign: 'center'}}>{title}</h2>
             <p style={{textAlign: 'center'}}>{message}</p>
             <p style={{textAlign: 'center'}}>
-                <a href="/">Volver a la lista</a>
+                <Link href="/">Volver a la lista</Link>
             </p>
         </Stack>
     );
@@ -58,7 +59,7 @@ export const ServiceErrorPage = ({error}: Props) => {
                 <Title>{title}</Title>
                 <p style={{textAlign: 'center'}}>{message}</p>
                 <p style={{textAlign: 'center'}}>
-                    <a href="/">Volver a la lista</a>
+                    <Link href="/">Volver a la lista</Link>
                 </p>
             </Stack>
         </main>

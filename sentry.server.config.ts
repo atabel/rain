@@ -12,4 +12,7 @@ Sentry.init({
 
     // Setting this option to true will print useful information to the console while you're setting up Sentry.
     debug: false,
+
+    // Serve the client-side tunnel used to circumvent ad-blockers
+    integrations: [Sentry.serveTunnelIntegration()],
 });

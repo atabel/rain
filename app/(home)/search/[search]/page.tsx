@@ -1,22 +1,22 @@
-import {getStations, isNotFoundError} from '@/lib/api';
+import {getStations, type Station} from '@/lib/api';
 import {ServiceError} from '@/components/service-error';
 import StationsList from '@/app/stations-list';
+import {unstable_rethrow} from 'next/navigation';
 
-const SearchPage = async ({params}: {params: {search: string}}) => {
-    const search = params.search ?? '';
+const SearchPage = async ({params}: {params: Promise<{search: string}>}) => {
+    const {search = ''} = await params;
+    let stations: Array<Station>;
     try {
-        const stations = (await getStations()).filter(
+        stations = (await getStations()).filter(
             (station) =>
                 station.name.toLowerCase().includes(search.trim().toLowerCase()) ||
                 station.province.toLowerCase().includes(search.trim().toLowerCase())
         );
-        return <StationsList stations={stations} />;
     } catch (err) {
-        if (isNotFoundError(err)) {
-            throw err;
-        }
+        unstable_rethrow(err);
         return <ServiceError error={err} />;
     }
+    return <StationsList stations={stations} />;
 };
 
 export default SearchPage;

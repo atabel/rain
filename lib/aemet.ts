@@ -1,3 +1,5 @@
+import {unstable_cache} from 'next/cache';
+
 export type Station = {
     id: string;
     name: string;
@@ -51,10 +53,10 @@ const apiUrl = (path: string) => {
     return url.toString();
 };
 
-const fetchJson = async <T>(url: string, requestOptions?: RequestInit): Promise<T> => {
+const fetchJson = async <T>(url: string): Promise<T> => {
     let res: Response;
     try {
-        res = await fetch(url, requestOptions);
+        res = await fetch(url, {cache: 'no-store'});
     } catch (err) {
         console.error('[AEMET] Network error', url, err);
         throw new AemetError(0, 'No se ha podido conectar con AEMET');
@@ -69,31 +71,28 @@ const fetchJson = async <T>(url: string, requestOptions?: RequestInit): Promise<
     }
 };
 
-const apiCall = async <T>(path: string, requestOptions?: RequestInit, retry: number = 0): Promise<T> => {
-    let url = apiUrl(path);
-    if (requestOptions?.cache === 'no-store') {
-        url = addQueryParam(url, 'nocache', String(Date.now()));
-    }
+// AEMET returns a short-lived signed URL in `datos`, so per-fetch caching is not
+// reliable. We bypass the fetch cache here and cache the final parsed result with
+// `unstable_cache` in each endpoint instead.
+const apiCall = async <T>(path: string, retry: number = 0): Promise<T> => {
+    const cacheBuster = String(Date.now());
+    const url = addQueryParam(apiUrl(path), 'nocache', cacheBuster);
     console.log(`[AEMET] Call ${path}`);
-    const res = await fetchJson<{estado: number; datos: string; descripcion?: string}>(url, requestOptions);
+    const res = await fetchJson<{estado: number; datos: string; descripcion?: string}>(url);
 
     if (res.estado !== 200 || !res.datos) {
         console.error(`[AEMET] Error response for ${path} (retry ${retry})`, res);
         throw new AemetError(res.estado, res.descripcion);
     }
 
-    let datosUrl = res.datos;
-
-    if (requestOptions?.cache === 'no-store') {
-        datosUrl = addQueryParam(datosUrl, 'nocache', String(Date.now()));
-    }
+    const datosUrl = addQueryParam(res.datos, 'nocache', cacheBuster);
 
     const finalRes = await fetchJson<{estado?: number; descripcion?: string}>(datosUrl);
 
     if (finalRes.estado && finalRes.estado !== 200) {
         if (finalRes.descripcion === 'datos expirados' && retry < 3) {
             console.warn(`[AEMET] Expired data ${path} ${datosUrl} (retry ${retry})`);
-            return apiCall(path, {cache: 'no-store'}, retry + 1);
+            return apiCall(path, retry + 1);
         } else {
             console.error(`[AEMET] Error datos response (retry ${retry}) for ${path} ${datosUrl}`, finalRes);
             throw new AemetError(finalRes.estado, finalRes.descripcion);
@@ -190,12 +189,27 @@ const createReadingFromMontly =
         stationId,
     });
 
+const fetchStations = unstable_cache(
+    () => apiCall<Array<StationFromServer>>('valores/climatologicos/inventarioestaciones/todasestaciones/'),
+    ['aemet', 'stations'],
+    {
+        revalidate: 60 * 60 * 24, // 24 hours
+    }
+);
+
 export const getStations = (): Promise<Array<Station>> =>
-    apiCall<Array<StationFromServer>>('valores/climatologicos/inventarioestaciones/todasestaciones/', {
-        next: {
-            revalidate: 60 * 60 * 24, // 24 hours
-        },
-    }).then((stations) => stations.map(createStation));
+    fetchStations().then((stations) => stations.map(createStation));
+
+const fetchTodayReadings = unstable_cache(
+    (stationId: string, startOfCurrentHour: number) =>
+        apiCall<Array<HourlyReadingFromServer>>(
+            `observacion/convencional/datos/estacion/${stationId}?d=${startOfCurrentHour}`
+        ),
+    ['aemet', 'today-readings'],
+    {
+        revalidate: 10 * 60, // 10 minutes
+    }
+);
 
 export const getTodayReadings = async (stationId: string): Promise<Array<Reading>> => {
     // using this startOfCurrentHour as url param to invalidate cache and get fresh data
@@ -206,14 +220,7 @@ export const getTodayReadings = async (stationId: string): Promise<Array<Reading
         today.getDate(),
         today.getHours()
     ).getTime();
-    const readings = await apiCall<Array<HourlyReadingFromServer>>(
-        `observacion/convencional/datos/estacion/${stationId}?d=${startOfCurrentHour}`,
-        {
-            next: {
-                revalidate: 10 * 60, // 5 minutes
-            },
-        }
-    );
+    const readings = await fetchTodayReadings(stationId, startOfCurrentHour);
     return readings.map(createReading(stationId));
 };
 
@@ -273,17 +280,21 @@ const getLastDays = async (stationId: string): Promise<Array<Reading>> => {
     return parseLastDays(text, stationId);
 };
 
+const fetchDailyReadings = unstable_cache(
+    (stationId: string, startDate: string, endDate: string) =>
+        apiCall<Array<DailyReadingFromServer>>(
+            `valores/climatologicos/diarios/datos/fechaini/${startDate}/fechafin/${endDate}/estacion/${stationId}/`
+        ),
+    ['aemet', 'daily-readings'],
+    {
+        revalidate: 60 * 60, // 1 hour
+    }
+);
+
 const getReadingsByDayFromApi = async (stationId: string, from: number, to: number) => {
     const startDate = getApiDateFromTs(from);
     const endDate = getApiDateFromTs(Math.min(to, Date.now()));
-    const readings = await apiCall<Array<DailyReadingFromServer>>(
-        `valores/climatologicos/diarios/datos/fechaini/${startDate}/fechafin/${endDate}/estacion/${stationId}/`,
-        {
-            next: {
-                revalidate: 60 * 60 * 1, // 1 hours
-            },
-        }
-    );
+    const readings = await fetchDailyReadings(stationId, startDate, endDate);
 
     return readings.map(createReadingFromDaily(stationId));
 };
@@ -319,21 +330,25 @@ export const getReadingsByDay = async (
     return [...historicalReadings, ...lastDays];
 };
 
+const fetchMonthlyReadings = unstable_cache(
+    (stationId: string, currentYear: number) =>
+        apiCall<Array<MontlyReadingFromServer>>(
+            `valores/climatologicos/mensualesanuales/datos/anioini/${
+                currentYear - 1
+            }/aniofin/${currentYear}/estacion/${stationId}`
+        ),
+    ['aemet', 'monthly-readings'],
+    {
+        revalidate: 60 * 60 * 24, // 24 hours
+    }
+);
+
 export const getReadingsByMonth = async (stationId: string): Promise<Array<Reading>> => {
     const today = new Date();
     const currentYear = today.getUTCFullYear();
     const currentMonth = today.getUTCMonth() + 1;
 
-    const readings = await apiCall<Array<MontlyReadingFromServer>>(
-        `valores/climatologicos/mensualesanuales/datos/anioini/${
-            currentYear - 1
-        }/aniofin/${currentYear}/estacion/${stationId}`,
-        {
-            next: {
-                revalidate: 60 * 60 * 24, // 24 hours
-            },
-        }
-    );
+    const readings = await fetchMonthlyReadings(stationId, currentYear);
 
     return readings
         .filter((r) => {

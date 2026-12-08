@@ -3,7 +3,7 @@ import * as styles from './flex.css';
 type Props = {
     gap: 0 | 4 | 8 | 16 | 20 | 24 | 28 | 32 | 36 | 40 | 44 | 48 | 52 | 56 | 60 | 64;
     alignItems?: 'flex-start' | 'flex-end' | 'center' | 'baseline' | 'stretch';
-    as?: React.ComponentType<any> | keyof JSX.IntrinsicElements;
+    as?: React.ElementType;
     children: React.ReactNode;
 };
 

@@ -11,7 +11,7 @@ export const GET = async (request: Request) => {
     try {
         const readings = await getReadingsByMonth(stationId);
         return Response.json({readings});
-    } catch (err: any) {
+    } catch (err) {
         return aemetErrorResponse(err);
     }
 };

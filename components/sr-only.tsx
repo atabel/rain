@@ -2,7 +2,7 @@ import * as styles from './sr-only.css';
 
 type Props = {
     children: React.ReactNode;
-    as?: keyof JSX.IntrinsicElements;
+    as?: keyof React.JSX.IntrinsicElements;
 };
 
 const SROnly = ({children, as: Component = 'span'}: Props) => {
