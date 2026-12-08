@@ -6,6 +6,10 @@ export const field = style({
     width: '100%',
 });
 
+export const fallback = style({
+    height: 56,
+});
+
 export const fieldWithValue = style({});
 
 export const label = style({

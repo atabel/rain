@@ -1,4 +1,4 @@
-import {unstable_cache} from 'next/cache';
+import {cacheLife, cacheTag} from 'next/cache';
 
 export type Station = {
     id: string;
@@ -73,7 +73,7 @@ const fetchJson = async <T>(url: string): Promise<T> => {
 
 // AEMET returns a short-lived signed URL in `datos`, so per-fetch caching is not
 // reliable. We bypass the fetch cache here and cache the final parsed result with
-// `unstable_cache` in each endpoint instead.
+// `use cache` in each endpoint instead.
 const apiCall = async <T>(path: string, retry: number = 0): Promise<T> => {
     const cacheBuster = String(Date.now());
     const url = addQueryParam(apiUrl(path), 'nocache', cacheBuster);
@@ -189,27 +189,77 @@ const createReadingFromMontly =
         stationId,
     });
 
-const fetchStations = unstable_cache(
-    () => apiCall<Array<StationFromServer>>('valores/climatologicos/inventarioestaciones/todasestaciones/'),
-    ['aemet', 'stations'],
-    {
-        revalidate: 60 * 60 * 24, // 24 hours
-    }
-);
+// AEMET errors lose their class and properties when thrown across a `use cache`
+// boundary, so cached functions return a result object instead. The caller
+// re-creates the `AemetError` outside the cache scope, where `lib/api` can still
+// map it to a 404 or a service error message.
+type CachedResult<T> = {ok: true; data: T} | {ok: false; status: number; description?: string};
 
-export const getStations = (): Promise<Array<Station>> =>
-    fetchStations().then((stations) => stations.map(createStation));
+const toFailure = (err: unknown): CachedResult<never> => ({
+    ok: false,
+    status: err instanceof AemetError ? err.status : 0,
+    description: err instanceof Error ? err.message : undefined,
+});
 
-const fetchTodayReadings = unstable_cache(
-    (stationId: string, startOfCurrentHour: number) =>
-        apiCall<Array<HourlyReadingFromServer>>(
-            `observacion/convencional/datos/estacion/${stationId}?d=${startOfCurrentHour}`
-        ),
-    ['aemet', 'today-readings'],
-    {
-        revalidate: 10 * 60, // 10 minutes
+const stationTags = (kind: 'today' | 'daily' | 'monthly', stationId: string) => [
+    `aemet:${kind}`,
+    `aemet:station:${stationId}`,
+];
+
+const guard = async <T>(applyCache: () => void, run: () => Promise<T>): Promise<CachedResult<T>> => {
+    let data: T;
+    try {
+        data = await run();
+    } catch (err) {
+        // keep failures out of prerenders and only replay them for a moment,
+        // so a transient AEMET error doesn't stick for the full data lifetime
+        cacheLife({stale: 0, revalidate: 1, expire: 2});
+        return toFailure(err);
     }
-);
+    applyCache();
+    return {ok: true, data};
+};
+
+const unwrap = <T>(result: CachedResult<T>): T => {
+    if (!result.ok) {
+        throw new AemetError(result.status, result.description);
+    }
+    return result.data;
+};
+
+const fetchStations = async (): Promise<CachedResult<Array<StationFromServer>>> => {
+    'use cache';
+    return guard(
+        () => {
+            cacheLife('aemetStations');
+            cacheTag('aemet:stations');
+        },
+        () =>
+            apiCall<Array<StationFromServer>>('valores/climatologicos/inventarioestaciones/todasestaciones/')
+    );
+};
+
+export const getStations = async (): Promise<Array<Station>> => {
+    const stations = unwrap(await fetchStations());
+    return stations.map(createStation);
+};
+
+const fetchTodayReadings = async (
+    stationId: string,
+    startOfCurrentHour: number
+): Promise<CachedResult<Array<HourlyReadingFromServer>>> => {
+    'use cache';
+    return guard(
+        () => {
+            cacheLife('aemetTodayReadings');
+            cacheTag(...stationTags('today', stationId));
+        },
+        () =>
+            apiCall<Array<HourlyReadingFromServer>>(
+                `observacion/convencional/datos/estacion/${stationId}?d=${startOfCurrentHour}`
+            )
+    );
+};
 
 export const getTodayReadings = async (stationId: string): Promise<Array<Reading>> => {
     // using this startOfCurrentHour as url param to invalidate cache and get fresh data
@@ -220,7 +270,7 @@ export const getTodayReadings = async (stationId: string): Promise<Array<Reading
         today.getDate(),
         today.getHours()
     ).getTime();
-    const readings = await fetchTodayReadings(stationId, startOfCurrentHour);
+    const readings = unwrap(await fetchTodayReadings(stationId, startOfCurrentHour));
     return readings.map(createReading(stationId));
 };
 
@@ -262,39 +312,51 @@ const parseLastDays = (xml: string, stationId: string): Array<Reading> => {
     return readings.sort((a, b) => a.time - b.time);
 };
 
-const getLastDays = async (stationId: string): Promise<Array<Reading>> => {
-    const url = LAST_DAYS_URL(stationId);
-    console.log('[AEMET] Last days', url);
-    const res = await fetch(url, {
-        next: {
-            revalidate: 10 * 60, // 10 minutes
+const fetchLastDays = async (stationId: string): Promise<CachedResult<Array<Reading>>> => {
+    'use cache';
+    return guard(
+        () => {
+            cacheLife('aemetLastDays');
+            cacheTag(...stationTags('daily', stationId));
         },
-    });
+        async () => {
+            const url = LAST_DAYS_URL(stationId);
+            console.log('[AEMET] Last days', url);
+            const res = await fetch(url);
 
-    if (!res.ok) {
-        console.error('[AEMET] Last days error', url, res.status);
-        throw new AemetError(res.status, 'Los datos de los últimos días no están disponibles');
-    }
+            if (!res.ok) {
+                console.error('[AEMET] Last days error', url, res.status);
+                throw new AemetError(res.status, 'Los datos de los últimos días no están disponibles');
+            }
 
-    const text = new TextDecoder('ISO-8859-15').decode(await res.arrayBuffer());
-    return parseLastDays(text, stationId);
+            const text = new TextDecoder('ISO-8859-15').decode(await res.arrayBuffer());
+            return parseLastDays(text, stationId);
+        }
+    );
 };
 
-const fetchDailyReadings = unstable_cache(
-    (stationId: string, startDate: string, endDate: string) =>
-        apiCall<Array<DailyReadingFromServer>>(
-            `valores/climatologicos/diarios/datos/fechaini/${startDate}/fechafin/${endDate}/estacion/${stationId}/`
-        ),
-    ['aemet', 'daily-readings'],
-    {
-        revalidate: 60 * 60, // 1 hour
-    }
-);
+const fetchDailyReadings = async (
+    stationId: string,
+    startDate: string,
+    endDate: string
+): Promise<CachedResult<Array<DailyReadingFromServer>>> => {
+    'use cache';
+    return guard(
+        () => {
+            cacheLife('aemetDailyReadings');
+            cacheTag(...stationTags('daily', stationId));
+        },
+        () =>
+            apiCall<Array<DailyReadingFromServer>>(
+                `valores/climatologicos/diarios/datos/fechaini/${startDate}/fechafin/${endDate}/estacion/${stationId}/`
+            )
+    );
+};
 
 const getReadingsByDayFromApi = async (stationId: string, from: number, to: number) => {
     const startDate = getApiDateFromTs(from);
     const endDate = getApiDateFromTs(Math.min(to, Date.now()));
-    const readings = await fetchDailyReadings(stationId, startDate, endDate);
+    const readings = unwrap(await fetchDailyReadings(stationId, startDate, endDate));
 
     return readings.map(createReadingFromDaily(stationId));
 };
@@ -314,41 +376,47 @@ export const getReadingsByDay = async (
     to: number
 ): Promise<Array<Reading>> => {
     // this xml gives us the rain in the last 7 days
-    const lastDaysPromise = getLastDays(stationId);
+    const lastDaysPromise = fetchLastDays(stationId).then(unwrap);
     // the climatological api lags behind a few days, so we only use it for older data
     const apiReadingsPromise = needsReadingsOlderThanOneWeek(from)
         ? getReadingsByDayFromApi(stationId, from, to)
         : Promise.resolve([]);
 
-    const lastDays = await lastDaysPromise;
+    const [lastDays, apiReadings] = await Promise.all([lastDaysPromise, apiReadingsPromise]);
     const firstLastDay = lastDays[0];
 
-    const historicalReadings = (await apiReadingsPromise).filter((reading) =>
+    const historicalReadings = apiReadings.filter((reading) =>
         firstLastDay ? reading.time < firstLastDay.time : true
     );
 
     return [...historicalReadings, ...lastDays];
 };
 
-const fetchMonthlyReadings = unstable_cache(
-    (stationId: string, currentYear: number) =>
-        apiCall<Array<MontlyReadingFromServer>>(
-            `valores/climatologicos/mensualesanuales/datos/anioini/${
-                currentYear - 1
-            }/aniofin/${currentYear}/estacion/${stationId}`
-        ),
-    ['aemet', 'monthly-readings'],
-    {
-        revalidate: 60 * 60 * 24, // 24 hours
-    }
-);
+const fetchMonthlyReadings = async (
+    stationId: string,
+    currentYear: number
+): Promise<CachedResult<Array<MontlyReadingFromServer>>> => {
+    'use cache';
+    return guard(
+        () => {
+            cacheLife('aemetMonthlyReadings');
+            cacheTag(...stationTags('monthly', stationId));
+        },
+        () =>
+            apiCall<Array<MontlyReadingFromServer>>(
+                `valores/climatologicos/mensualesanuales/datos/anioini/${
+                    currentYear - 1
+                }/aniofin/${currentYear}/estacion/${stationId}`
+            )
+    );
+};
 
 export const getReadingsByMonth = async (stationId: string): Promise<Array<Reading>> => {
     const today = new Date();
     const currentYear = today.getUTCFullYear();
     const currentMonth = today.getUTCMonth() + 1;
 
-    const readings = await fetchMonthlyReadings(stationId, currentYear);
+    const readings = unwrap(await fetchMonthlyReadings(stationId, currentYear));
 
     return readings
         .filter((r) => {

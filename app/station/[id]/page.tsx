@@ -10,6 +10,7 @@ import Title from '@/components/title';
 import {formatNumber} from '@/utils/number-formatter';
 import Link from 'next/link';
 import {notFound, unstable_rethrow} from 'next/navigation';
+import {io} from 'next/cache';
 import {Suspense} from 'react';
 import {CardErrorBoundary, RainErrorBoundary} from './error-boundaries';
 
@@ -163,8 +164,10 @@ const MapLink = ({station, children}: {station: Station; children: React.ReactNo
     );
 };
 
-const StationPage = async ({params}: {params: Promise<{id: string}>}) => {
+const StationContent = async ({params}: {params: Promise<{id: string}>}) => {
     const {id} = await params;
+    // the cards read the current time, render them per request instead of a prefetch
+    await io();
     let station: Station;
     try {
         station = await getStation(id);
@@ -246,6 +249,21 @@ const StationPage = async ({params}: {params: Promise<{id: string}>}) => {
         </div>
     );
 };
+
+const StationFallback = () => (
+    <div>
+        <main style={{padding: '24px 16px', maxWidth: 1024, margin: '0 auto'}}>
+            <Title>Cargando...</Title>
+        </main>
+        <div style={{width: '100%', height: 56}} />
+    </div>
+);
+
+const StationPage = ({params}: {params: Promise<{id: string}>}) => (
+    <Suspense fallback={<StationFallback />}>
+        <StationContent params={params} />
+    </Suspense>
+);
 
 export const generateMetadata = async ({params}: {params: Promise<{id: string}>}) => {
     const {id} = await params;
