@@ -104,13 +104,21 @@ const apiCall = async <T>(path: string, retry: number = 0): Promise<T> => {
 
 const parseLatitude = (latStr: string) => {
     const sign = latStr.slice(-1) === 'N' ? 1 : -1;
-    const [deg, min, sec] = latStr.slice(0, -1).match(/\d{2}/g)?.map(Number) as [number, number, number];
+    const parts = latStr.slice(0, -1).match(/\d{2}/g);
+    if (!parts) {
+        throw new Error(`Invalid latitude: ${latStr}`);
+    }
+    const [deg, min, sec] = parts.map(Number);
     return sign * (deg + min / 60 + sec / 3600);
 };
 
 const parseLongitude = (lonStr: string) => {
     const sign = lonStr.slice(-1) === 'E' ? 1 : -1;
-    const [deg, min, sec] = lonStr.slice(0, -1).match(/\d{2}/g)?.map(Number) as [number, number, number];
+    const parts = lonStr.slice(0, -1).match(/\d{2}/g);
+    if (!parts) {
+        throw new Error(`Invalid longitude: ${lonStr}`);
+    }
+    const [deg, min, sec] = parts.map(Number);
     return sign * (deg + min / 60 + sec / 3600);
 };
 

@@ -4,8 +4,8 @@
         "prettier": {
             "disabled": true
         },
-        "rsfmt": {
-            "command": ["./node_modules/.bin/rs", "fmt", "$FILE"],
+        "oxfmt": {
+            "command": ["./node_modules/.bin/oxfmt", "$FILE"],
             "extensions": [
                 ".js",
                 ".jsx",

@@ -34,10 +34,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# rstack
-.rstack/cache
-.rstack/hooks/_
-
 # yarn
 .yarn/*
 !.yarn/cache
