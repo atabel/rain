@@ -6,11 +6,11 @@
         "dev": "next dev",
         "build": "next build",
         "start": "next start",
-        "lint": "rs lint",
-        "format": "rs fmt",
-        "format:check": "rs fmt --check",
+        "lint": "oxlint",
+        "format": "oxfmt",
+        "format:check": "oxfmt --check",
         "typecheck": "tsc --noEmit",
-        "prepare": "rs hooks"
+        "prepare": "simple-git-hooks"
     },
     "dependencies": {
         "@sentry/nextjs": "^11.24.0",
@@ -28,8 +28,21 @@
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
         "@vanilla-extract/next-plugin": "^2.5.2",
-        "rstack": "^0.10.1",
+        "lint-staged": "^17.7.0",
+        "oxfmt": "^0.83.0",
+        "oxlint": "^1.98.0",
+        "simple-git-hooks": "^2.14.0",
         "typescript": "^7.0.2"
+    },
+    "simple-git-hooks": {
+        "pre-commit": "yarn lint-staged"
+    },
+    "lint-staged": {
+        "*.{ts,tsx}": [
+            "oxlint --fix",
+            "oxfmt"
+        ],
+        "*.{css,md,json}": "oxfmt"
     },
     "packageManager": "yarn@3.6.4"
 }

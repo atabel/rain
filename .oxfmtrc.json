@@ -1,0 +1,33 @@
+{
+    "$schema": "./node_modules/oxfmt/configuration_schema.json",
+    "printWidth": 110,
+    "tabWidth": 4,
+    "singleQuote": true,
+    "trailingComma": "es5",
+    "bracketSpacing": false,
+    "proseWrap": "always",
+    "sortPackageJson": false,
+    "ignorePatterns": [".next/**", "out/**", "build/**", ".yarn/**", "AGENTS.md", ".yarnrc.yml"],
+    "overrides": [
+        {
+            "files": ["package.json"],
+            "options": {
+                "tabWidth": 4,
+                "printWidth": 250
+            }
+        },
+        {
+            "files": ["*.yml", "*.yaml"],
+            "options": {
+                "tabWidth": 4,
+                "printWidth": 150
+            }
+        },
+        {
+            "files": ["*.md"],
+            "options": {
+                "tabWidth": 2
+            }
+        }
+    ]
+}
