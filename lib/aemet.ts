@@ -85,16 +85,16 @@ const apiCall = async <T>(path: string, retry: number = 0): Promise<T> => {
         throw new AemetError(res.estado, res.descripcion);
     }
 
-    const datosUrl = addQueryParam(res.datos, 'nocache', cacheBuster);
-
-    const finalRes = await fetchJson<{estado?: number; descripcion?: string}>(datosUrl);
+    // `res.datos` is a signed URL: adding query params invalidates the signature
+    // (AEMET answers 403). It is already unique per call, so no cache-buster is needed.
+    const finalRes = await fetchJson<{estado?: number; descripcion?: string}>(res.datos);
 
     if (finalRes.estado && finalRes.estado !== 200) {
         if (finalRes.descripcion === 'datos expirados' && retry < 3) {
-            console.warn(`[AEMET] Expired data ${path} ${datosUrl} (retry ${retry})`);
+            console.warn(`[AEMET] Expired data ${path} (retry ${retry})`);
             return apiCall(path, retry + 1);
         } else {
-            console.error(`[AEMET] Error datos response (retry ${retry}) for ${path} ${datosUrl}`, finalRes);
+            console.error(`[AEMET] Error datos response (retry ${retry}) for ${path}`, finalRes);
             throw new AemetError(finalRes.estado, finalRes.descripcion);
         }
     }
