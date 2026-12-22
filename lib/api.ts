@@ -1,4 +1,3 @@
-import {notFound} from 'next/navigation';
 import * as aemet from './aemet';
 import {AemetError} from './aemet';
 
@@ -8,12 +7,11 @@ export type AemetErrorReason = aemet.AemetErrorReason;
 export type LastWeekReadings = aemet.LastWeekReadings;
 export {AemetError};
 
+// A missing reading is not a missing page: the station exists, it just has no
+// data for that period, so each section renders its own "no data" message.
 const handleAemetError = (err: unknown) => {
     if (err instanceof AemetError) {
         console.error(`[AEMET] ${err.reason} (${err.status})`, err.message);
-        if (err.reason === 'not-found') {
-            notFound();
-        }
     } else {
         console.error('handleAemetError', err);
     }

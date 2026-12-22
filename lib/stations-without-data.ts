@@ -1,0 +1,56 @@
+// Stations in AEMET's inventory that have no readings in any source this app
+// uses: no conventional hourly data, no recent daily data and no recent monthly
+// data. Keeping them in the list only leads to empty station pages.
+//
+// Generated on 2026-12-08 by checking
+// `observacion/convencional/datos/estacion/{id}`,
+// `valores/climatologicos/diarios/datos/.../estacion/{id}` and
+// `valores/climatologicos/mensualesanuales/datos/.../estacion/{id}` for every
+// station without hourly data.
+export const stationsWithoutData: ReadonlySet<string> = new Set([
+    '0229I',
+    '0255B',
+    '0370B',
+    '1055B',
+    '1110',
+    '1208',
+    '1208A',
+    '1249I',
+    '1437O',
+    '1477U',
+    '1484',
+    '1690B',
+    '2401',
+    '2444C',
+    '2465A',
+    '2503X',
+    '2661B',
+    '3168A',
+    '3168C',
+    '3259',
+    '3463X',
+    '3469',
+    '4121C',
+    '4605',
+    '5000A',
+    '5038X',
+    '5270',
+    '6032B',
+    '6268X',
+    '6297',
+    '6332X',
+    '6381',
+    '8523X',
+    '9087',
+    '9201K',
+    '9283X',
+    '9321X',
+    '9381',
+    '9576C',
+    '9720X',
+    '9771',
+    '9814A',
+    'B346X',
+    'C619I',
+    'C839I',
+]);
