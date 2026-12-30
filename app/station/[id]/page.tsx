@@ -1,4 +1,12 @@
-import {getLastHours, getLastWeek, getPerMonth, getStations, type Reading, type Station} from '@/lib/api';
+import {
+    AemetError,
+    getLastHours,
+    getLastWeek,
+    getPerMonth,
+    getStations,
+    type Reading,
+    type Station,
+} from '@/lib/api';
 import {ServiceErrorCard, ServiceErrorPage} from '@/components/service-error';
 import {vars} from '@/app/global.css';
 import Card from '@/components/card';
@@ -32,7 +40,11 @@ const aggregateReadings = (readings: Array<Reading>): number => {
 
 const getTodayRains = async (stationId: string) => {
     const lastHours = await getLastHours(stationId);
-    const todayWeekday = weekdayFormatter.format(lastHours[lastHours.length - 1].time);
+    const lastReading = lastHours[lastHours.length - 1];
+    if (!lastReading) {
+        return [];
+    }
+    const todayWeekday = weekdayFormatter.format(lastReading.time);
     return lastHours.filter((reading) => weekdayFormatter.format(reading.time) === todayWeekday);
 };
 
@@ -55,6 +67,10 @@ const LastHours = async ({stationId}: {stationId: string}) => {
         return <ServiceErrorCard title="Últimas 24h" error={err} />;
     }
 
+    if (lastHours.length === 0) {
+        return <Card title="Últimas 24h">No hay datos horarios para esta estación.</Card>;
+    }
+
     const totalRain = aggregateReadings(lastHours);
     return (
         <Card
@@ -73,18 +89,35 @@ const LastHours = async ({stationId}: {stationId: string}) => {
 
 const LastDays = async ({stationId}: {stationId: string}) => {
     let readings: Array<Reading>;
-    let todayReading: Reading;
+    let todayTime: number | undefined;
     try {
-        const {readings: lastDays, todayTime} = await getLastWeek(stationId);
+        const lastWeek = await getLastWeek(stationId);
+        readings = reverse(lastWeek.readings);
 
-        const todayRains = await getTodayRains(stationId);
-        const aggregatedTodayRain = aggregateReadings(todayRains);
-
-        todayReading = {rain: aggregatedTodayRain, time: todayTime, stationId};
-        readings = [todayReading, ...reverse(lastDays)];
+        // the hourly readings are the freshest source for today's rain, but
+        // some climatological stations do not have them
+        try {
+            const todayRains = await getTodayRains(stationId);
+            if (todayRains.length > 0) {
+                todayTime = lastWeek.todayTime;
+                readings = [
+                    {rain: aggregateReadings(todayRains), time: lastWeek.todayTime, stationId},
+                    ...readings,
+                ];
+            }
+        } catch (err) {
+            // only a missing hourly reading is expected here; surface the rest
+            if (!(err instanceof AemetError && err.reason === 'not-found')) {
+                throw err;
+            }
+        }
     } catch (err) {
         unstable_rethrow(err);
         return <ServiceErrorCard title="Últimos días" error={err} />;
+    }
+
+    if (readings.length === 0) {
+        return <Card title="Últimos días">No hay datos diarios para esta estación.</Card>;
     }
 
     const totalRain = aggregateReadings(readings);
@@ -101,7 +134,7 @@ const LastDays = async ({stationId}: {stationId: string}) => {
             <VerticalRainList
                 readings={readings}
                 formatter={(date) => {
-                    if (date === todayReading.time) {
+                    if (date === todayTime) {
                         return 'Hoy';
                     }
                     return weekdayFormatter.format(date);
@@ -118,6 +151,10 @@ const LastMonths = async ({stationId}: {stationId: string}) => {
     } catch (err) {
         unstable_rethrow(err);
         return <ServiceErrorCard title="Por meses" error={err} />;
+    }
+
+    if (lastMonths.length === 0) {
+        return <Card title="Por meses">No hay datos mensuales para esta estación.</Card>;
     }
 
     const totalRain = aggregateReadings(lastMonths);
